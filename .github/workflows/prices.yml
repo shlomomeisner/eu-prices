@@ -1,4 +1,5 @@
 name: prices
+run-name: p${{ inputs.m }}
 on:
   schedule:
     - cron: "4,19,34,49 * * * *"
@@ -6,13 +7,13 @@ on:
     inputs:
       m:
         default: ''
-permissions:
-  contents: write
-concurrency:
-  group: p
-  cancel-in-progress: false
 jobs:
   p:
+    permissions:
+      contents: write
+    concurrency:
+      group: p
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -49,9 +50,27 @@ jobs:
           MINUTES=20 python3 u scan /tmp/o >/dev/null 2>&1 || true
           STATSPASS="$P" python3 u stats /tmp/o >/dev/null 2>&1 || true
           git checkout -q --orphan data; git rm -rfq .; cp /tmp/o/* .; git add -A; git commit -qm Update; git push -qf origin data
-      - if: steps.g.outputs.go && github.event_name == 'schedule'
+      - if: steps.g.outputs.go && inputs.m == '' && (github.event_name == 'schedule' || github.triggering_actor == 'github-actions[bot]')
         env:
           LOCK: ${{ secrets.LOCK }}
         run: |
           git checkout -qf main; [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 72000 ] || exit 0
           python3 u - >/dev/null 2>&1 || exit 0; git add r; git commit -q --amend -m Update; git push -qf origin main
+  n:
+    needs: p
+    if: always() && inputs.m == '' && github.ref_name == 'main'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: repos/${{ github.repository }}/actions
+    steps:
+      - run: |
+          a() { gh api "$R/workflows/prices.yml/runs?branch=main&per_page=30&$1" -q "$2"; }
+          since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          [ "$(a event=schedule "[.workflow_runs[]|select(.created_at>\"$since\")]|length")" = 0 ] || exit 0
+          sleep 2880
+          [ "$(a x=1 "[.workflow_runs[]|select(.id>${{ github.run_id }} and .display_title==\"p\")]|length")" = 0 ] || exit 0
+          gh api -X POST "$R/workflows/prices.yml/dispatches" -f ref=main
