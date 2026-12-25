@@ -1,7 +1,7 @@
 name: prices
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
     inputs:
       m:
@@ -43,13 +43,15 @@ jobs:
       - if: steps.g.outputs.go && inputs.m == ''
         env:
           LOCK: ${{ secrets.LOCK }}
+          P: ${{ secrets.STATSPASS }}
         run: |
           mkdir -p /tmp/o; git fetch -q --depth 1 origin data 2>/dev/null && git --work-tree=/tmp/o checkout -q FETCH_HEAD -- . 2>/dev/null; git reset -q --hard
           MINUTES=20 python3 u scan /tmp/o >/dev/null 2>&1 || true
+          STATSPASS="$P" python3 u stats /tmp/o >/dev/null 2>&1 || true
           git checkout -q --orphan data; git rm -rfq .; cp /tmp/o/* .; git add -A; git commit -qm Update; git push -qf origin data
       - if: steps.g.outputs.go && github.event_name == 'schedule'
         env:
           LOCK: ${{ secrets.LOCK }}
         run: |
           git checkout -qf main; [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 72000 ] || exit 0
-          python3 u - >/dev/null 2>&1 || exit 0; git add r; git commit -q --amend --reset-author -m Update; git push -qf origin main
+          python3 u - >/dev/null 2>&1 || exit 0; git add r; git commit -q --amend -m Update; git push -qf origin main
