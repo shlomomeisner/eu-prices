@@ -1,4 +1,4 @@
-name: p
+name: prices
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"
