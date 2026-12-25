@@ -1,0 +1,55 @@
+name: p
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      m:
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: p
+  cancel-in-progress: false
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      T: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: g
+        run: |
+          git config --global user.name eu-prices; git config --global user.email eu-prices@localhost
+          git fetch -q --depth 1 origin data 2>/dev/null && a=$(( $(date +%s) - $(git log -1 --format=%ct FETCH_HEAD) )) || a=99999
+          [ "$T" = schedule ] && [ "$a" -lt 2700 ] && exit 0
+          echo go=1 >> "$GITHUB_OUTPUT"
+          python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install -q --break-system-packages cryptography==50.0.1 >/dev/null 2>&1
+      - if: inputs.m == 'k'
+        env:
+          LOCK: ${{ secrets.LOCK }}
+        run: |
+          python3 u k > /tmp/k 2>/dev/null || true
+          git checkout -q --orphan tmp; git rm -rfq .; cp /tmp/k .; git add -A; git commit -qm Update; git push -qf origin tmp
+      - if: inputs.m == 'x'
+        env:
+          LOCK: ${{ secrets.LOCK }}
+        run: |
+          python3 -m pip install -q --break-system-packages pillow >/dev/null 2>&1
+          git fetch -q --depth 1 origin data && git show FETCH_HEAD:d > /tmp/d
+          python3 u pics /tmp/d /tmp/o >/dev/null 2>&1 || true
+          git checkout -q --orphan tmp; git rm -rfq .; cp /tmp/o .; git add -A; git commit -qm Update; git push -qf origin tmp
+      - if: steps.g.outputs.go && inputs.m == ''
+        env:
+          LOCK: ${{ secrets.LOCK }}
+        run: |
+          mkdir -p /tmp/o; git fetch -q --depth 1 origin data 2>/dev/null && git --work-tree=/tmp/o checkout -q FETCH_HEAD -- . 2>/dev/null; git reset -q --hard
+          MINUTES=20 python3 u scan /tmp/o >/dev/null 2>&1 || true
+          git checkout -q --orphan data; git rm -rfq .; cp /tmp/o/* .; git add -A; git commit -qm Update; git push -qf origin data
+      - if: steps.g.outputs.go && github.event_name == 'schedule'
+        env:
+          LOCK: ${{ secrets.LOCK }}
+        run: |
+          git checkout -qf main; [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 72000 ] || exit 0
+          python3 u - >/dev/null 2>&1 || exit 0; git add r; git commit -q --amend --reset-author -m Update; git push -qf origin main
