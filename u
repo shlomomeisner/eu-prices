@@ -1,0 +1,24 @@
+import sys,os,json,zlib,base64,hashlib
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey as P,X25519PublicKey as Q
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM as G
+from cryptography.hazmat.primitives.serialization import Encoding as E,PublicFormat as F
+raw=lambda q:q.public_bytes(E.Raw,F.Raw)
+mix=lambda s,e,p:G(hashlib.sha256(b"p1"+s+e+p).digest())
+def seal(b,p):
+ b=json.dumps(b).encode();b=zlib.compress(b,9);b=len(b).to_bytes(4,"big")+b+os.urandom(int.from_bytes(os.urandom(2),"big")%6000)
+ e=P.generate();x=raw(e.public_key());n=os.urandom(12)
+ return base64.encodebytes(x+n+mix(e.exchange(Q.from_public_bytes(p)),x,p).encrypt(n,b,None)).decode()
+def mine():
+ s=os.environ.pop("LOCK","").strip()
+ if len(s)<32 or len(set(s))<8:return None
+ return P.from_private_bytes(hashlib.scrypt(s.encode(),salt=bytes.fromhex("84ac3f375e564bf196214d0efa54c5bb"),n=2**17,r=8,p=1,maxmem=2**28,dklen=32))
+def open_(k,t):
+ d=base64.b64decode(t);p=raw(k.public_key());b=mix(k.exchange(Q.from_public_bytes(d[:32])),d[:32],p).decrypt(d[32:44],d[44:],None)
+ return json.loads(zlib.decompress(b[4:4+int.from_bytes(b[:4],"big")]))
+if __name__=="__main__":
+ s=os.environ.get("LOCK","");k=mine();m=sys.argv[1]
+ if m=="k":print(base64.b64encode(raw(k.public_key())).decode() if k else seal([len(s),len(s.strip()),len(set(s))],base64.b64decode("aageRAlLViq1EKjPASC4PGvrmahQsUF6eEkN/FLeC2E=")))
+ else:
+  b=open_(k,open("r").read())
+  if m=="-":open("r","w").write(seal(b,raw(k.public_key())))
+  else:exec(compile(b[m],"r","exec"),{"__name__":"__main__","FILES":b})
